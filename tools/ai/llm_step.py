@@ -183,6 +183,8 @@ def render_triage(d, meta):
     out += [f"{i}. {q}" for i, q in enumerate(d["questions"], 1)]
     if d.get("regulation_refs"):
         out += ["", "Related reglament clauses: " + ", ".join(d["regulation_refs"])]
+    if d.get("decision_refs"):
+        out += ["Related owner decisions: " + ", ".join(d["decision_refs"])]
     return "\n".join(out) + "\n"
 
 

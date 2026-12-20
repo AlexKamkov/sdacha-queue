@@ -1,8 +1,9 @@
 ---
 name: rule-change
-description: How to change a booking or cancellation rule in Sdacha Queue — from a REG-QUEUE-2 clause to code, contract and tests.
+description: How to change booking eligibility, window availability, or a booking/cancellation rule in Sdacha Queue — from owner-approved behaviour to contract, design and tests.
 triggers:
   - the task changes a booking, cancellation or attendance rule
+  - the task changes whether a window or slot is available for booking
   - a threshold, refusal code or check order changes in backend/app/rules.py
   - a change to api/openapi.yaml that follows from a reglament clause
 checks:
@@ -14,6 +15,22 @@ checks:
 ---
 
 # Skill: change a booking rule
+
+## Decision gate
+
+Before drafting a normative requirement or contract shape:
+
+- Read both the active reglament and applicable `D-NN` decisions. The MCP resources
+  `reglament://<active edition>` and `owner-decisions://product` expose these sources.
+- If the task introduces a behaviour not covered by either source, stop at the proposal and ask the
+  product owner. Record the approved answer in `docs/product/owner-decisions.md`; if it changes a
+  booking rule, obtain an approved reglament amendment too. Do not mark the issue ready or invent a
+  default.
+- For a window-level availability change, confirm that only a teacher can close it and ask who may
+  reopen it and which booking actors are blocked. Resolve what happens to existing bookings and
+  attendance, how the required reason is validated, stored, edited and retained, and any visibility
+  beyond the required student display. Resolve how the new block interacts with taken/cancelled,
+  time-based and user-specific blocks. Include the simultaneous close-versus-book case if applicable.
 
 ## Input
 
@@ -41,8 +58,8 @@ checks:
 
 1. Take the reglament edition in force by metadata (`status: active`, `effective_from`), not by the
    highest number: `REG-QUEUE-3` is a draft.
-2. Write a given → when → then scenario into the OpenSpec change and cite the reglament clause or
-   the D-NN.
+2. Confirm the decision gate above is closed. Write a given → when → then scenario for every
+   accepted behaviour and edge case into the OpenSpec change; cite the reglament clause or the D-NN.
 3. A new refusal code appeared — add it to the contract's `ErrorCode` with the clause it rests on.
    Order of edits: spec → contract → code.
 4. Fix the rule in `backend/app/rules.py`. One function decides, and both the POST and the
@@ -51,8 +68,9 @@ checks:
 5. Put the threshold boundary in `backend/tests/test_boundaries.py`: three cases — a second before
    the threshold, exactly at it, a second after. Example: `LEAD_CASES = [(7201, 201), (7200, 201),
    (7199, 409)]`.
-6. If the visible slot state changes, fix the state row in `frontend/src/view.ts` per
-   `design/state-map.md`.
+6. If the visible state changes, update `design/state-map.md` first, then `frontend/src/view.ts` and
+   its tests. Map each block reason separately; do not collapse distinct reasons into one generic
+   unavailable variant when the UX must explain why booking is blocked.
 
 ## Never
 

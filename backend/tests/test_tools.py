@@ -47,6 +47,93 @@ def test_docs_check__repository_is_clean(tmp_path):
     assert "No discrepancies found" in out.read_text(encoding="utf-8")
 
 
+def test_context__triage_includes_owner_decisions(tmp_path):
+    issue = tmp_path / "issue.md"
+    issue.write_text("A feature with no applicable decision yet.", encoding="utf-8")
+
+    context = ai_context.triage(str(issue))
+
+    assert "Catalogue of clauses of REG-QUEUE-2" in context
+    assert "Owner decisions (D-NN; product decisions, not automatic reglament amendments)" in context
+    assert "D-21." in context
+
+
+def test_context__task_excerpt_returns_only_the_cited_owner_decision():
+    excerpt = ai_context.decision_excerpt(ai_context.cited_decisions("Feature based on D-20"))
+
+    assert "D-20." in excerpt
+    assert "D-21." not in excerpt
+
+
+def test_context__task_excerpt_rejects_an_unknown_owner_decision():
+    with pytest.raises(ValueError, match="Unknown owner decision"):
+        ai_context.decision_excerpt(["D-99"])
+
+
+@pytest.mark.parametrize(
+    ("reference", "expected_label", "expected_note"),
+    [
+        ("D-21", "ready-for-review", None),
+        ("D-99", None, "References to missing owner decisions: D-99"),
+    ],
+)
+def test_triage_check__validates_owner_decision_references(
+    tmp_path, reference, expected_label, expected_note
+):
+    issue = tmp_path / "issue.json"
+    out = tmp_path / "triage.json"
+    issue.write_text(
+        json.dumps(
+            {
+                "title": "[feature] Existing owner decision",
+                "body": (
+                    "### Acceptance criteria\nGiven a user, when they act, then it works.\n"
+                    f"### Basis\n{reference}\n### Unresolved product decisions\nOwner confirmed: none"
+                ),
+                "labels": ["enhancement", "owner-approved"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    proc = run(str(ROOT / "tools" / "ai" / "triage_check.py"), str(issue), "--out", str(out))
+    result = json.loads(out.read_text(encoding="utf-8"))
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    if expected_label:
+        assert expected_label in result["add_labels"]
+        assert result["notes"] == []
+    else:
+        assert expected_label is None
+        assert expected_note in result["notes"]
+
+
+def test_triage_check__holds_feature_until_owner_approval(tmp_path):
+    issue = tmp_path / "issue.json"
+    out = tmp_path / "triage.json"
+    issue.write_text(
+        json.dumps(
+            {
+                "title": "[feature] Open product choice",
+                "body": (
+                    "### Acceptance criteria\nGiven a user, when they act, then it works.\n"
+                    "### Reglament basis\n§2.4\n"
+                    "### Unresolved product decisions\nWho can reopen the window?"
+                ),
+                "labels": ["enhancement"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    proc = run(str(ROOT / "tools" / "ai" / "triage_check.py"), str(issue), "--out", str(out))
+    result = json.loads(out.read_text(encoding="utf-8"))
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "needs-owner-decision" in result["add_labels"]
+    assert "ready-for-review" not in result["add_labels"]
+
+
 # ---- search over the reglament --------------------------------------------------------------
 
 
@@ -172,7 +259,30 @@ def test_mcp__ping_and_resource_list():
     assert server.handle({"jsonrpc": "2.0", "id": 1, "method": "ping"})["result"] == {}
     listed = server.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/list"})
     uris = {r["uri"] for r in listed["result"]["resources"]}
-    assert {"contract://openapi", "reglament://REG-QUEUE-2", "skill://rule-change"} <= uris
+    assert {
+        "contract://openapi",
+        "reglament://REG-QUEUE-2",
+        "skill://rule-change",
+        "owner-decisions://product",
+    } <= uris
+    decisions = server.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "resources/read",
+            "params": {"uri": "owner-decisions://product"},
+        }
+    )
+    assert "D-21." in decisions["result"]["contents"][0]["text"]
+    task = server.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "task_context", "arguments": {"issue_text": "This behavior follows D-20."}},
+        }
+    )
+    assert "D-20." in task["result"]["content"][0]["text"]
 
 
 def test_mcp__draft_reglament_and_foreign_protocol_version_are_rejected():

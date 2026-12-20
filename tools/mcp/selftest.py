@@ -48,14 +48,21 @@ def main() -> int:
     print(f"resources/read {uri}: {len(text)} chars")
     bad += 0 if len(text) > 1000 else 1
 
-    tools = call(proc, {"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]
+    uri = "owner-decisions://product"
+    read = call(proc, {"jsonrpc": "2.0", "id": 4, "method": "resources/read",
+                       "params": {"uri": uri}})
+    decisions = read["result"]["contents"][0]["text"]
+    print(f"resources/read {uri}: {len(decisions)} chars")
+    bad += 0 if "D-21." in decisions else 1
+
+    tools = call(proc, {"jsonrpc": "2.0", "id": 5, "method": "tools/list"})["result"]["tools"]
     print(f"tools/list: {', '.join(t['name'] for t in tools)}")
 
     for i, (name, args) in enumerate([
         ("search_reglament", {"query": "book at least 2 hours before the slot starts"}),
         ("task_context", {"issue_text": "Booking right — §3.3–3.5, as in the Slot.bookable flag."}),
         ("check_refs", {}),
-    ], start=5):
+    ], start=6):
         ans = call(proc, {"jsonrpc": "2.0", "id": i, "method": "tools/call",
                           "params": {"name": name, "arguments": args}})
         if "result" not in ans:
@@ -67,7 +74,7 @@ def main() -> int:
         print(f"tools/call {name}: {len(out)} chars")
         print("  " + out.strip().splitlines()[0][:110])
 
-    unknown = call(proc, {"jsonrpc": "2.0", "id": 9, "method": "resources/read",
+    unknown = call(proc, {"jsonrpc": "2.0", "id": 10, "method": "resources/read",
                           "params": {"uri": "reglament://REG-QUEUE-3"}})
     print(f"resources/read reglament://REG-QUEUE-3: error {unknown['error']['code']} — "
           f"{unknown['error']['message']}")

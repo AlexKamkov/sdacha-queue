@@ -33,6 +33,7 @@ SPECS_DIR = ROOT / "openspec" / "specs"
 CONTRACT = ROOT / "api" / "openapi.yaml"
 AGENTS = ROOT / "AGENTS.md"
 SKILL = ROOT / ".skills" / "rule-change" / "SKILL.md"
+OWNER_DECISIONS = ROOT / "docs" / "product" / "owner-decisions.md"
 
 
 def contract_version() -> str:
@@ -84,6 +85,13 @@ def resources() -> list[dict]:
             "description": "How to change a booking or cancellation rule: input, what to change, checks",
             "mimeType": "text/markdown",
         })
+    if OWNER_DECISIONS.exists():
+        out.append({
+            "uri": "owner-decisions://product",
+            "name": "Product owner decisions (D-NN)",
+            "description": "Approved product decisions; these do not automatically amend the reglament",
+            "mimeType": "text/markdown",
+        })
     return out
 
 
@@ -105,6 +113,8 @@ def read_resource(uri: str) -> tuple[str, str]:
         return AGENTS.read_text(encoding="utf-8"), "text/markdown"
     if uri == "skill://rule-change" and SKILL.exists():
         return SKILL.read_text(encoding="utf-8"), "text/markdown"
+    if uri == "owner-decisions://product" and OWNER_DECISIONS.exists():
+        return OWNER_DECISIONS.read_text(encoding="utf-8"), "text/markdown"
     raise KeyError(f"unknown resource: {uri}")
 
 
@@ -158,9 +168,15 @@ def call_tool(name: str, args: dict) -> str:
 
         text = str(args.get("issue_text", ""))
         points = ai_context.cited_points(text)
-        if not points:
-            return "The text has no §N.M or D-NN references: name a reglament clause."
-        return ai_context.reg_excerpt(points)
+        decisions = ai_context.cited_decisions(text)
+        if not points and not decisions:
+            return "The text has no §N.M or D-NN references: name a reglament clause or owner decision."
+        excerpts = []
+        if points:
+            excerpts.append(ai_context.reg_excerpt(points))
+        if decisions:
+            excerpts.append(ai_context.decision_excerpt(decisions))
+        return "\n\n".join(excerpts)
 
     if name == "check_refs":
         proc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_refs.py")],
@@ -227,6 +243,10 @@ def write(msg: dict) -> None:
 
 
 def main() -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     for line in sys.stdin:
         line = line.strip()
         if not line:
