@@ -8,8 +8,9 @@ template wording are recognised.
 Rules:
 * a feature (the enhancement label or a «[feature]» title) must have an Acceptance criteria
   section with at least one «Given … When … Then …» scenario;
-* a feature references a reglament clause (§N.M) or explicitly says «requires a reglament change»;
-* §N.M references are checked against the edition in force;
+* a feature references a reglament clause (§N.M), an owner decision (D-NN), or explicitly says
+  «requires a reglament change»;
+* §N.M and D-NN references are checked against the edition and decisions in force;
 * a bug must have Steps and Expected / Actual sections.
 """
 from __future__ import annotations
@@ -21,12 +22,19 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+DECISIONS = ROOT / "docs" / "product" / "owner-decisions.md"
 sys.path.insert(0, str(ROOT))
-from tools.reglament import active_text, points as reg_points  # noqa: E402
+from tools.reglament import active_text  # noqa: E402
+from tools.reglament import points as reg_points  # noqa: E402
 
 
 def points() -> set[str]:
     return {p for p in reg_points(active_text()[1]) if "." in p}
+
+
+def decisions() -> set[str]:
+    text = DECISIONS.read_text(encoding="utf-8")
+    return set(re.findall(r"^\s*-\s+\*\*(D-\d+)\.", text, re.M))
 
 
 def main() -> None:
@@ -44,6 +52,12 @@ def main() -> None:
             "question" if "question" in labels or title.lower().startswith("[question]") else None)
     if kind == "feature":
         add.add("enhancement")
+        if "owner-approved" not in labels:
+            add.add("needs-owner-decision")
+            notes.append(
+                "The product owner must resolve and record open product choices, then apply "
+                "the `owner-approved` label. AI triage cannot approve product behaviour."
+            )
         # Accept Markdown headings and the legacy inline wording, regardless of case.
         ac = re.search(
             r"^\s*###\s*Acceptance criteria\s*$([\s\S]*?)(?=^\s*###(?:\s|$)|\Z)",
@@ -57,6 +71,7 @@ def main() -> None:
             notes.append("No acceptance criteria in the «Given … When … Then …» form — the task cannot be verified.")
             add.add("needs-acceptance-criteria")
         refs = re.findall(r"§\s?(\d+\.\d+)", body)
+        decision_refs = re.findall(r"\b(D-\d+)\b", body)
         low = body.lower()
         proposes_change = ("requires a reglament change" in low
                            or "requires a regulation change" in low)
@@ -68,7 +83,14 @@ def main() -> None:
             notes.append("Proposed clauses (absent from the edition in force): " + ", ".join(f"§{r}" for r in bad)
                          + ". An owner decision is needed.")
         if not refs and not proposes_change:
-            notes.append("No reference to a reglament clause and no «requires a reglament change» mark.")
+            if not decision_refs:
+                notes.append(
+                    "No reference to a reglament clause or owner decision, and no "
+                    "«requires a reglament change» mark."
+                )
+        bad_decisions = sorted(set(decision_refs) - decisions())
+        if bad_decisions:
+            notes.append("References to missing owner decisions: " + ", ".join(bad_decisions))
         if proposes_change:
             add.add("needs-reglament-change")
     elif kind == "bug":
@@ -82,7 +104,7 @@ def main() -> None:
         notes.append("The issue was not created from a template: choose feature, bug or question.")
         add.add("needs-template")
     # «Ready for review» — only when there are no notes and no owner decision on the reglament is pending.
-    if not notes and kind == "feature" and "needs-reglament-change" not in add:
+    if not notes and kind == "feature" and not any(label.startswith("needs-") for label in add):
         add.add("ready-for-review")
     Path(a.out).write_text(json.dumps({"kind": kind, "add_labels": sorted(add), "notes": notes},
                                       ensure_ascii=False, indent=1), encoding="utf-8")

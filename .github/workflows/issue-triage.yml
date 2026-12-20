@@ -4,7 +4,7 @@ name: issue-triage
 # the model only proposes clarifying questions. A human takes the task into work.
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, labeled]
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   triage:
-    if: github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]' && (github.event.action != 'labeled' || github.event.label.name == 'owner-approved')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +22,15 @@ jobs:
           ISSUE: ${{ toJSON(github.event.issue) }}
         run: printf '%s' "$ISSUE" > issue.json
 
+      - name: Invalidate approval after an issue edit
+        if: github.event.action == 'edited' && contains(github.event.issue.labels.*.name, 'owner-approved')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue edit "$ISSUE_NUMBER" --remove-label owner-approved
+          python3 -c "import json; p='issue.json'; d=json.load(open(p)); d['labels']=[l for l in d.get('labels',[]) if (l.get('name') if isinstance(l,dict) else l) != 'owner-approved']; open(p,'w').write(json.dumps(d))"
+
       - name: Deterministic triage
         run: python3 tools/ai/triage_check.py issue.json --out triage.json
 
@@ -29,7 +38,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          managed='needs-acceptance-criteria needs-reglament-change needs-template ready-for-review'
+          gh label create owner-approved --force --color 0e8a16 \
+            --description "The product owner has resolved and recorded open product choices" \
+            >/dev/null 2>&1 || true
+          managed='needs-acceptance-criteria needs-reglament-change needs-owner-decision needs-template ready-for-review'
           for l in $managed; do
             gh issue edit "${{ github.event.issue.number }}" --remove-label "$l" 2>/dev/null || true
           done

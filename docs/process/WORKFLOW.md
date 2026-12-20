@@ -18,14 +18,23 @@ on its own.
 ## The path of a task
 
 1. **Issue.** The author files an issue using the `feature`, `bug` or `question` template. Machine:
-   `issue-triage` adds labels, checks whether "Given/When/Then" is present and whether the §N.M
+   `issue-triage` adds labels, checks whether "Given/When/Then" is present and whether §N.M / D-NN
    references exist, and adds AI questions to the author (the answer must match a JSON schema).
-   Human: the author answers, the owner removes `needs-*` and takes the task into work.
+   The triage context includes the active reglament and owner decisions (`D-NN`). Human: the author
+   answers; the owner resolves and records any product choice not answered by those sources, then
+   applies `owner-approved`. That label reruns triage, which clears `needs-owner-decision` and can
+   add `ready-for-review` only if all other checks pass. A plausible agent interpretation is not an
+   owner decision.
 2. **Specification.** The developer with an agent writes `openspec/changes/<id>/` — proposal, tasks
-   and a spec delta. Machine: `openspec validate --strict`, `check_refs`. The reviewer approves it
-   in the PR.
+   and a spec delta. Machine: `openspec validate --strict`, `check_refs`. Each new requirement cites
+   its source, and every unresolved product choice is recorded as a question for the owner; do not
+   turn it into a SHALL or contract field until answered. The reviewer approves it in the PR.
 3. **Design.** `design/screens/<screen>.html`, `design/state-map.md` («API field → component variant
-   → text») and `design/DESIGN.md` — the developer with a design agent. Machine: `design` with
+   → text») and `design/DESIGN.md` — the developer with a design agent. For every API availability
+   flag, map its reason and its interaction with window/slot/booking status to a distinct visible
+   state where required; `false` alone is not a state specification. Cover the normal state and
+   overlaps (for example: cancelled window, taken slot, user restriction, time restriction, and a
+   feature-specific closure) without inventing precedence. Machine: `design` with
    `python3 design/check_contrast.py`; mockups and the audit — `npm run shoot` by hand. The reviewer
    approves it.
 4. **Contract.** `api/openapi.yaml` and the bumped `info.version` — the developer with an agent.
@@ -33,7 +42,9 @@ on its own.
    `oasdiff breaking`. The reviewer approves it.
 5. **Code.** Backend and frontend, generated models and the client; the agent under supervision.
    Machine: generation with no diff, ruff, tsc, eslint, pytest, schemathesis, e2e. The reviewer
-   approves it.
+   approves it. Tests cover each acceptance scenario, state-map row, and interaction between
+   competing block reasons; availability flags and booking outcomes must agree under the same
+   server-time fixture. Add a race test when a new state can change concurrently with booking.
 6. **PR.** The developer writes the description per `.github/pull_request_template.md`. Machine:
    `ai-review` — deterministic checks and an AI draft review in one comment. **The reviewer
    approves, a human merges.**
@@ -77,10 +88,13 @@ the reviewer asks for a fix; if it is wrong, the reviewer says so in the thread.
 
 ## A developer's personal workflow
 
-1. Take an issue labelled `ready-for-review` and read the acceptance criteria.
-2. Ask the agent to draft `openspec/changes/<id>/` from the issue and the regulations; read
-   `proposal.md` yourself — it is cheaper than reading code. If the task changes a booking or
-   cancellation rule, the agent reads the skill `.skills/rule-change/SKILL.md`.
+1. Take an issue labelled `ready-for-review` and read the acceptance criteria and recorded owner
+   decisions. If a necessary behaviour is undecided, stop and return it to the owner rather than
+   filling the gap with a design or implementation guess.
+2. Ask the agent to draft `openspec/changes/<id>/` from the issue, the active regulations and
+   applicable owner decisions; read `proposal.md` yourself — it is cheaper than reading code. If the
+   task changes booking eligibility or window availability, the agent reads the skill
+   `.skills/rule-change/SKILL.md`.
 3. Give the agent the task «tests from the scenarios first, show me the red run», then the
    implementation.
 4. Before the PR — the commands from `AGENTS.md`; if the agent made the same mistake twice, add a

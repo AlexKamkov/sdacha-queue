@@ -20,8 +20,8 @@ body:
     id: reglament
     attributes:
       label: Reglament basis
-      description: The §N.M clauses the behaviour rests on. If there is no such rule — write «requires a reglament change» and propose the wording of the clause.
-      placeholder: "§3.2, §4.1  — or —  requires a reglament change: «3.6. …»"
+      description: The §N.M clauses or applicable D-NN owner decisions the behaviour rests on. If this changes a rule, write «requires a reglament change»; an owner decision does not silently amend the reglament.
+      placeholder: "§3.2, D-04  — or —  requires a reglament change: «3.6. …»"
     validations:
       required: true
   - type: textarea
@@ -40,6 +40,14 @@ body:
     attributes:
       label: Expected in the contract
       description: Which operations, fields and error codes will appear or change. This is not a decision, but what the work will be checked against.
+  - type: textarea
+    id: unresolved
+    attributes:
+      label: Unresolved product decisions
+      description: List choices that the sources do not answer, or write "None known" for the owner to confirm. For availability changes, consider permissions, existing bookings, reason storage/lifecycle, any visibility beyond the required student display, reopening, and which block reason wins. The owner must resolve these and apply the owner-approved label before implementation.
+      placeholder: "None known (owner to confirm), or list the unanswered choices."
+    validations:
+      required: true
   - type: textarea
     id: out
     attributes:
